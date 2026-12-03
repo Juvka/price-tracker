@@ -309,6 +309,18 @@
           "date": "2026-11-28T08:00:44.858Z"
         }
       ]
+    },
+    {
+      "id": "mx7iidxmjyxzb7",
+      "name": "Apple AirPods 5",
+      "photo": null,
+      "history": [
+        {
+          "id": "mx7iidxm9vjabq",
+          "price": 13487,
+          "date": "2026-12-03T12:09:41.386Z"
+        }
+      ]
     }
   ]
 }
