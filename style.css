@@ -723,6 +723,53 @@ td.action-cell { text-align: right; width: 40px; }
 .lightbox.show { display: flex; }
 .lightbox img { max-width: 90vw; max-height: 90vh; border-radius: 16px; box-shadow: 0 24px 80px -12px rgba(0,0,0,0.5); }
 
+/* Выравнивание цены и плашек в одну линию */
+.price-cell-inner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Общие стили для плашек в таблице */
+.price-tag {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 2px 8px;
+  border-radius: 6px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+/* Плашка минимальной цены (зеленая) */
+.price-tag.min-tag {
+  background: rgba(45, 212, 167, 0.15);
+  color: var(--down);
+  border: 1px solid rgba(45, 212, 167, 0.3);
+}
+
+/* Плашка максимальной цены (красная) */
+.price-tag.max-tag {
+  background: rgba(255, 77, 109, 0.15);
+  color: var(--up);
+  border: 1px solid rgba(255, 77, 109, 0.3);
+}
+
+/* Для светлой темы делаем фон чуть плотнее */
+[data-theme="light"] .price-tag.min-tag {
+  background: rgba(5, 150, 105, 0.1);
+  border-color: rgba(5, 150, 105, 0.2);
+}
+[data-theme="light"] .price-tag.max-tag {
+  background: rgba(225, 29, 72, 0.1);
+  border-color: rgba(225, 29, 72, 0.2);
+}
+
 /* ==================================================
    RESPONSIVE
    ================================================== */

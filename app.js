@@ -856,21 +856,47 @@ function renderProduct(product, photoURL) {
          </svg>
        </div>`;
 
+    // ... (верхняя часть функции: thumb, diff и т.д. остается без изменений)
+
   // Формируем строки таблицы
   const allRowsReversed = [...hist].reverse();
   const hasMore = allRowsReversed.length > 3;
 
-  const rows = allRowsReversed.map((h, index) => {
-    const hiddenClass = index >= 3 ? 'hidden-row' : '';
+  // Ищем первую минимальную и последнюю максимальную цену
+  const firstMinIndex = hist.findIndex(h => h.price === minPrice);
+  const lastMaxIndex = hist.map(h => h.price).lastIndexOf(maxPrice);
+
+  const rows = allRowsReversed.map((h, reversedIndex) => {
+    const hiddenClass = reversedIndex >= 3 ? 'hidden-row' : '';
+    
+    // Вычисляем оригинальный индекс (так как массив перевернут)
+    const originalIndex = hist.length - 1 - reversedIndex;
+    
+    // Проверяем, является ли эта строка экстремумом
+    const isMin = originalIndex === firstMinIndex;
+    const isMax = originalIndex === lastMaxIndex;
+
+    // Формируем плашки
+    let badgesHtml = '';
+    if (isMin) badgesHtml += `<span class="price-tag min-tag">Минимальная цена</span>`;
+    if (isMax) badgesHtml += `<span class="price-tag max-tag">Максимальная цена</span>`;
+
     return `
       <tr class="${hiddenClass}">
         <td class="date-cell">${formatDate(h.date)}</td>
-        <td class="price-cell">${formatPrice(h.price)}</td>
+        <td class="price-cell">
+          <div class="price-cell-inner">
+            ${formatPrice(h.price)}
+            ${badgesHtml}
+          </div>
+        </td>
         <td class="action-cell">
           <button class="delete-price" data-product="${product.id}" data-entry="${h.id}" data-tooltip="Удалить эту запись">✕</button>
         </td>
       </tr>`;
   }).join('');
+
+  // ДАЛЬШЕ ИДЕТ КОД БЕЗ ИЗМЕНЕНИЙ (toggleBtnHtml, diffIcon, forecastBadge и return `...`)
 
   const toggleBtnHtml = hasMore
     ? `<div class="history-toggle-wrap">
