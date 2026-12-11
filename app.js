@@ -1,6 +1,22 @@
 // ==================================================
 // УТИЛИТЫ
 // ==================================================
+// Запоминаем позицию скролла
+function saveScroll() {
+  sessionStorage.setItem('pt-scroll-y', window.scrollY);
+}
+
+// Восстанавливаем позицию скролла
+function restoreScroll() {
+  const y = sessionStorage.getItem('pt-scroll-y');
+  if (y !== null) {
+    // Небольшая задержка, чтобы DOM успел отрисоваться
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: parseInt(y), behavior: 'instant' });
+    });
+  }
+}
+
 const $ = s => document.querySelector(s);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
@@ -829,12 +845,16 @@ async function render() {
   const container = $('#products');
   if (!container) return;
 
+  // 1. Сохраняем позицию скролла перед перерисовкой
+  saveScroll();
+
   if (!data.products || data.products.length === 0) {
     container.innerHTML = `
       <div class="empty glass-panel">
         <div class="empty-icon">📈</div>
         <p>Пока нет ни одного товара.<br>Добавьте первый, чтобы начать отслеживать цены.</p>
       </div>`;
+    restoreScroll(); // Восстанавливаем скролл при пустом списке
     return;
   }
 
@@ -848,6 +868,7 @@ async function render() {
         <div class="empty-icon">🔍</div>
         <p>Ничего не найдено по запросу «${escapeHtml(searchQuery)}».</p>
       </div>`;
+    restoreScroll(); // Восстанавливаем скролл при отсутствии результатов поиска
     return;
   }
 
@@ -861,6 +882,9 @@ async function render() {
 
   container.innerHTML = filtered.map(p => renderProduct(p, photoUrls.get(p.id))).join('');
   
+  // 2. Восстанавливаем позицию скролла после отрисовки HTML
+  restoreScroll();
+
   // Ждем кадр, чтобы DOM отрендерился
   requestAnimationFrame(() => {
     attachHandlers();
