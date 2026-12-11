@@ -78,27 +78,57 @@ function analyzePrices(fullHist) {
   const win = prices.slice(-5);
   let trend = 'flat';
   let trendSlope = 0;
-  if (win.length >= 2) {
+  
+  if (win.length >= 3) {
     const n = win.length;
-    const xs = Array.from({ length: n }, (_, i) => i);
-    const sumX = xs.reduce((a, b) => a + b, 0);
-    const sumY = win.reduce((a, b) => a + b, 0);
-    const sumXY = xs.reduce((s, x, i) => s + x * win.at(i), 0);
-    const sumX2 = xs.reduce((s, x) => s + x * x, 0);
-    const denom = n * sumX2 - sumX * sumX;
-    trendSlope = denom === 0 ? 0 : (n * sumXY - sumX * sumY) / denom;
+    // Взвешенная линейная регрессия (последние замеры важнее)
+    let sumW = 0, sumWX = 0, sumWY = 0, sumWX2 = 0, sumWXY = 0;
+    for (let i = 0; i < n; i++) {
+      const weight = i + 1; // 1, 2, 3, 4, 5
+      const x = i;
+      const y = win[i];
+      sumW += weight;
+      sumWX += weight * x;
+      sumWY += weight * y;
+      sumWX2 += weight * x * x;
+      sumWXY += weight * x * y;
+    }
+    const denom = (sumW * sumWX2) - (sumWX * sumWX);
+    trendSlope = denom === 0 ? 0 : ((sumW * sumWXY) - (sumWX * sumWY)) / denom;
     
     const rel = avg > 0 ? trendSlope / avg : 0;
-    if (rel > 0.005) trend = 'up';
-    else if (rel < -0.005) trend = 'down';
+    // Порог чувствительности чуть выше, чтобы отсечь случайные скачки
+    if (rel > 0.008) trend = 'up';
+    else if (rel < -0.008) trend = 'down';
     else trend = 'flat';
   }
 
   let forecastText = '';
   if (trend !== 'flat' && win.length >= 3) {
     const nextPrice = current + trendSlope * 3;
+    
+    // Считаем погрешность (стандартное отклонение от тренда)
+    let variance = 0;
+    const n = win.length;
+    for (let i = 0; i < n; i++) {
+      const predicted = current - trendSlope * (n - 1 - i);
+      variance += Math.pow(win[i] - predicted, 2);
+    }
+    const stdDev = Math.sqrt(variance / n);
+    
+    // Доверительный интервал (примерно 95%)
+    const margin = stdDev * 1.96 * Math.sqrt(3); // Погрешность растет с шагом прогноза
+    
     if (nextPrice > 0) {
-      forecastText = `Прогноз через 3 замера: ${formatPriceShort(nextPrice)}`;
+      const low = Math.max(0, nextPrice - margin);
+      const high = nextPrice + margin;
+      
+      if (low === high || margin === 0) {
+        forecastText = `Прогноз через 3 замера: ${formatPriceShort(nextPrice)}`;
+      } else {
+        const isVolatile = (margin / nextPrice) > 0.15;
+        forecastText = `Прогноз через 3 замера: ${formatPriceShort(low)} — ${formatPriceShort(high)}${isVolatile ? ' (высокая волатильность)' : ''}`;
+      }
     }
   }
 
@@ -131,6 +161,12 @@ function analyzePrices(fullHist) {
     color = 'bad';
   }
 
+  // Проверяем, выросла ли цена от предыдущего замера или от начала периода
+  const firstPrice = prices[0];
+  const prevPrice = prices.length > 1 ? prices[prices.length - 2] : firstPrice;
+  const isRisingFromStart = current > firstPrice * 1.01; // Выросла более чем на 1% от первой
+  const isRisingFromPrev = current > prevPrice; // Выросла от прошлого замера
+
   if (trend === 'up') {
     if (color === 'great') {
       verdict = 'Хорошая цена';
@@ -144,6 +180,15 @@ function analyzePrices(fullHist) {
       verdict = 'Средняя цена';
       advice = 'Цена падает — стоит подождать ещё.';
       color = 'neutral';
+    }
+  }
+
+  // Если алгоритм выдал "Отличную цену", но по факту цена выросла — понижаем вердикт
+  if (color === 'great') {
+    if (isRisingFromStart || (isRisingFromPrev && current > median * 0.9)) {
+      verdict = 'Хорошая цена';
+      advice = 'Цена начала расти. Стоит поторопиться с покупкой.';
+      color = 'good';
     }
   }
 
@@ -826,12 +871,28 @@ async function render() {
 }
 
 function renderProduct(product, photoURL) {
-  const hist = [...product.history].sort((a, b) => new Date(a.date) - new Date(b.date));
+  const fullHist = [...product.history].sort((a, b) => new Date(a.date) - new Date(b.date));
+  
+  // Получаем сохраненный фильтр
+  const savedFilterMs = Number(localStorage.getItem(`pt-filter-${product.id}`));
+  const activeFilterMs = !isNaN(savedFilterMs) ? savedFilterMs : 0;
+
+  // Применяем фильтр к истории
+  let hist = [...fullHist];
+  if (activeFilterMs > 0) {
+    const cutoff = Date.now() - activeFilterMs;
+    const filtered = fullHist.filter(h => new Date(h.date).getTime() >= cutoff);
+    if (filtered.length >= 2) { // Если есть хотя бы 2 точки для графика
+      hist = filtered;
+    }
+  }
+
   const current = hist.at(-1).price;
   const first = hist.at(0).price;
   const maxPrice = Math.max(...hist.map(h => h.price));
   const minPrice = Math.min(...hist.map(h => h.price));
   
+  // Аналитика считается строго по отфильтрованным данным
   const analysis = analyzePrices(hist);
 
   const diff = current - first;
@@ -839,9 +900,7 @@ function renderProduct(product, photoURL) {
   const diffClass = diff > 0 ? 'up' : diff < 0 ? 'down' : 'flat';
   const diffSign = diff > 0 ? '+' : '';
 
-  const savedFilterMs = Number(localStorage.getItem(`pt-filter-${product.id}`));
-  const activeFilterMs = !isNaN(savedFilterMs) ? savedFilterMs : 0;
-  const chart = buildChart(hist, product.id, activeFilterMs);
+  const chart = buildChart(fullHist, product.id, activeFilterMs);
 
   const thumb = photoURL
     ? `<div class="product-thumb" data-lightbox="${photoURL}" data-tooltip="Нажмите, чтобы увеличить">
@@ -856,30 +915,23 @@ function renderProduct(product, photoURL) {
          </svg>
        </div>`;
 
-    // ... (верхняя часть функции: thumb, diff и т.д. остается без изменений)
-
-  // Формируем строки таблицы
+  // Формируем строки таблицы (уже по отфильтрованным данным)
   const allRowsReversed = [...hist].reverse();
   const hasMore = allRowsReversed.length > 3;
 
-  // Ищем первую минимальную и последнюю максимальную цену
+  // Ищем первую минимальную и последнюю максимальную цену в отфильтрованном периоде
   const firstMinIndex = hist.findIndex(h => h.price === minPrice);
   const lastMaxIndex = hist.map(h => h.price).lastIndexOf(maxPrice);
 
   const rows = allRowsReversed.map((h, reversedIndex) => {
     const hiddenClass = reversedIndex >= 3 ? 'hidden-row' : '';
-    
-    // Вычисляем оригинальный индекс (так как массив перевернут)
     const originalIndex = hist.length - 1 - reversedIndex;
-    
-    // Проверяем, является ли эта строка экстремумом
     const isMin = originalIndex === firstMinIndex;
     const isMax = originalIndex === lastMaxIndex;
 
-    // Формируем плашки
     let badgesHtml = '';
-    if (isMin) badgesHtml += `<span class="price-tag min-tag">Минимальная цена</span>`;
-    if (isMax) badgesHtml += `<span class="price-tag max-tag">Максимальная цена</span>`;
+    if (isMin) badgesHtml += `<span class="price-tag min-tag">Минимальная</span>`;
+    if (isMax) badgesHtml += `<span class="price-tag max-tag">Максимальная</span>`;
 
     return `
       <tr class="${hiddenClass}">
@@ -895,8 +947,6 @@ function renderProduct(product, photoURL) {
         </td>
       </tr>`;
   }).join('');
-
-  // ДАЛЬШЕ ИДЕТ КОД БЕЗ ИЗМЕНЕНИЙ (toggleBtnHtml, diffIcon, forecastBadge и return `...`)
 
   const toggleBtnHtml = hasMore
     ? `<div class="history-toggle-wrap">
@@ -927,7 +977,7 @@ function renderProduct(product, photoURL) {
           <div class="product-title-wrap">
             <div class="product-title">${escapeHtml(product.name)}</div>
             <div class="badges-row">
-              <div class="product-badge ${diffClass}" data-tooltip="Изменение от первой до текущей цены">
+              <div class="product-badge ${diffClass}" data-tooltip="Изменение от начала периода до текущей цены">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="width:12px;height:12px;">
                   ${diffIcon}
                 </svg>
@@ -1081,8 +1131,15 @@ function attachChartTabs(productEl, product) {
       tempDiv.innerHTML = newChartHtml;
       const newChartEl = tempDiv.firstElementChild;
       
+      // Прячем график перед заменой
+      chartWrap.style.opacity = '0';
+      
       chartWrap.replaceWith(newChartEl);
       
+      // Принудительно вызываем перерисовку (reflow), чтобы анимация запустилась заново
+      void newChartEl.offsetWidth; 
+      newChartEl.style.opacity = '1';
+
       attachChartHover(newChartEl);
       attachChartTabs(productEl, product);
     });
